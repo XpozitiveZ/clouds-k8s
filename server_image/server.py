@@ -3,7 +3,7 @@ import os
 import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
-from flask import Flask, request
+from flask import Flask, abort, request, send_file
 
 app = Flask(__name__)
 
@@ -41,6 +41,24 @@ def upload(name):
         ExtraArgs={"ContentType": request.mimetype or "application/octet-stream"},
     )
     return {"stored": name}, 201
+
+
+@app.get("/files/<path:name>")
+def download(name):
+    try:
+        response = client.get_object(Bucket=MINIO_BUCKET, Key=name)
+    except ClientError as error:
+        code = error.response.get("Error", {}).get("Code")
+        if code in ("NoSuchKey", "NoSuchBucket"):
+            abort(404, description=f"File not found: {name}")
+        raise
+
+    return send_file(
+        response["Body"],
+        mimetype=response.get("ContentType", "application/octet-stream"),
+        as_attachment=True,
+        download_name=os.path.basename(name),
+    )
 
 
 @app.get("/health")
